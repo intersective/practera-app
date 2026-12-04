@@ -5,13 +5,17 @@ import { UtilsService } from '@v3/services/utils.service';
 
 export type FilePreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'office' | 'text' | 'html' | 'unsupported';
 
-interface PreviewFile {
+export interface PreviewFile {
   url?: string;
   name?: string;
   filename?: string;
+  extension?: string;
   mimetype?: string;
   type?: string;
+  size?: number;
+  handle?: string;
   localPdf?: Blob;
+  allowOfficeViewer?: boolean;
 }
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'ico']);
@@ -27,7 +31,7 @@ const OFFICE_MIMES = new Set([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
-const PLAYABLE_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/ogg']);
+const PLAYABLE_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/ogg', 'video/x-m4v']);
 const TEXT_PREVIEW_LIMIT = 1_000_000;
 
 /**
@@ -37,11 +41,12 @@ const TEXT_PREVIEW_LIMIT = 1_000_000;
  * Office documents are framed from Microsoft's viewer.
  */
 export function resolvePreviewKind(file: PreviewFile | null | undefined, url: string): FilePreviewKind {
-  const mimeKind = kindFromMime(file?.mimetype || file?.type);
+  const mimeKind = kindFromMime(file?.mimetype) || kindFromMime(file?.type);
   if (mimeKind) {
     return mimeKind;
   }
-  const extension = fileExtension(file?.name || file?.filename, url) || fileExtension(undefined, file?.url);
+  const extension = extensionFrom(file?.name) || extensionFrom(file?.filename)
+    || file?.extension?.trim().replace(/^\./, '').toLowerCase() || extensionFrom(url) || extensionFrom(file?.url);
   return kindFromExtension(extension);
 }
 
@@ -93,6 +98,10 @@ export class FilePreviewComponent implements OnInit, OnDestroy {
     return !!this.downloadUrl;
   }
 
+  get showDownloadFallback(): boolean {
+    return !this.loading && (this.kind === 'unsupported' || this.loadFailed);
+  }
+
   download(): void {
     const target = this.downloadUrl;
     if (!target) {
@@ -105,7 +114,7 @@ export class FilePreviewComponent implements OnInit, OnDestroy {
     window.open(target, '_system');
   }
 
-  private get downloadUrl(): string | null {
+  get downloadUrl(): string | null {
     return this.file?.localPdf ? this.objectUrl : this.file?.url || this.url;
   }
 
@@ -128,7 +137,7 @@ export class FilePreviewComponent implements OnInit, OnDestroy {
     this.kind = source ? resolvePreviewKind(this.file, source) : 'unsupported';
 
     if (this.kind === 'office') {
-      if (source.startsWith('https://')) {
+      if (this.file?.allowOfficeViewer !== false && source.startsWith('https://')) {
         this.safeResourceUrl = this.sanitizer.bypassSecurityTrustResourceUrl(officeViewerUrl(source));
       } else {
         this.kind = 'unsupported';
@@ -255,10 +264,6 @@ function kindFromExtension(extension: string): FilePreviewKind {
     return 'html';
   }
   return 'unsupported';
-}
-
-function fileExtension(name?: string, url?: string): string {
-  return extensionFrom(name) || extensionFrom(url);
 }
 
 function extensionFrom(value?: string): string {

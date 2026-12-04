@@ -12,8 +12,7 @@ import { NotificationsService } from '@v3/app/services/notifications.service';
 import { BehaviorSubject, exhaustMap, filter, finalize, Subject, Subscription, takeUntil } from 'rxjs';
 import { Task } from '@v3/app/services/activity.service';
 import { ComponentCleanupService } from '@v3/app/services/component-cleanup.service';
-import { ModalController } from '@ionic/angular/lazy';
-import { FilePopupComponent } from '../file-popup/file-popup.component';
+import { resolvePreviewKind } from '../file-preview/file-preview.component';
 import { buildTopicAttentionMetrics, TopicAttentionMetrics } from '@v3/app/models/topic-attention.model';
 import { BrowserStorageService } from '@v3/services/storage.service';
 
@@ -33,6 +32,17 @@ interface AttentionListener {
   handler: EventListener;
   options?: boolean | AddEventListenerOptions;
 }
+
+interface TopicAttachment {
+  name?: string;
+  url: string;
+  mimetype?: string;
+  type?: string;
+  extension?: string;
+  size?: number;
+}
+
+const DOWNLOAD_ONLY_MEDIA_EXTENSION = /\.(wma|avi|mov|wmv|mkv|flv)$/i;
 
 @Component({
   standalone: false,
@@ -94,7 +104,6 @@ export class TopicComponent implements OnInit, OnChanges, AfterViewChecked, OnDe
     private sanitizer: DomSanitizer,
     private cleanupService: ComponentCleanupService,
     private cdr: ChangeDetectorRef,
-    private modalController: ModalController,
     private storage: BrowserStorageService,
     @Inject(DOCUMENT) private readonly document: Document
   ) {
@@ -341,122 +350,48 @@ export class TopicComponent implements OnInit, OnChanges, AfterViewChecked, OnDe
     });
   }
 
-  /**
-   * @name previewFile
-   * @description open and preview file in a modal
-   * @param {object} file uploaded file object
-   */
-  async previewFile(file) {
-    if (this.isLoadingPreview === false) {
-      this.isLoadingPreview = true;
-      try {
+  async previewFile(file: TopicAttachment) {
+    if (this.isLoadingPreview) {
+      return;
+    }
 
-        const result = await this.filePreviewService.preview(file);
-        this.attentionFilePreviewCount += 1;
-        this.isLoadingPreview = false;
-        return result;
-      } catch (err) {
-        const toasted = await this.notification.alert({
-          header: 'Error Previewing file',
-          message: err.msg || JSON.stringify(err)
-        });
-        return toasted;
-      }
+    this.isLoadingPreview = true;
+    try {
+      const result = await this.filePreviewService.preview(file);
+      this.attentionFilePreviewCount += 1;
+      return result;
+    } catch (err) {
+      return this.notification.alert({
+        header: 'Error Previewing file',
+        message: err.msg || JSON.stringify(err)
+      });
+    } finally {
+      this.isLoadingPreview = false;
     }
   }
 
-  actionBtnClick(file, index: number) {
+  actionBtnClick(file: TopicAttachment, index: number) {
     switch (index) {
       case 0:
         this.attentionFileDownloadCount += 1;
         this.utils.downloadFile(file.url);
         break;
       case 1:
-        if (this._isVideoFile(file)) {
-          // show browser-supported video in modal with html5 player
-          this.previewVideoFile(file);
-        } else if (this._isDocumentPreviewSupported(file)) {
-          this.previewFile(file);
-        } else {
-          window.open(file.url, '_blank');
-        }
-        break;
+        return this.previewFile(file);
     }
   }
 
-  /**
-   * @description checks if file is a browser-supported video format (mp4, webm, ogg)
-   */
-  private _isVideoFile(file: { url: string; name: string }): boolean {
-    const supportedExtensions = ['.mp4', '.webm', '.ogg'];
-    const urlLower = (file.url || '').toLowerCase();
-    const nameLower = (file.name || '').toLowerCase();
-    return supportedExtensions.some(ext => urlLower.endsWith(ext) || nameLower.endsWith(ext));
-  }
-
-  /**
-   * @description derives video mime type from file extension
-   */
-  private _getVideoMimeType(file: { url: string; name: string }): string {
-    const name = (file.name || file.url || '').toLowerCase();
-    if (name.endsWith('.webm')) return 'video/webm';
-    if (name.endsWith('.ogg')) return 'video/ogg';
-    return 'video/mp4';
-  }
-
-  /**
-   * @description checks if a file type is supported for in-app document preview.
-   * supported: pdf, ppt/pptx, xls/xlsx, doc/docx, odt, odp, images, html, txt, ai, psd.
-   * unsupported: audio and unsupported video formats.
-   */
-  private _isDocumentPreviewSupported(file: { url: string; name: string; mimetype?: string }): boolean {
-    if (file.mimetype) {
-      const mime = file.mimetype.toLowerCase();
-      if (mime.startsWith('audio/') || mime.startsWith('video/')) {
-        return false;
-      }
-      if (mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('text/')) {
-        return true;
-      }
+  getFileActionIcons(file: TopicAttachment): string[] {
+    if (resolvePreviewKind(file, file.url) !== 'unsupported') {
+      return ['download', 'search'];
     }
-    const unsupportedExtensions = [
-      // audio formats
-      '.mp3', '.wav', '.ogg', '.aac', '.flac', '.wma', '.m4a',
-      // video formats (handled separately or opened externally)
-      '.mp4', '.webm', '.avi', '.mov', '.wmv', '.mkv', '.flv', '.m4v',
-    ];
-    const urlLower = (file.url || '').toLowerCase();
-    const nameLower = (file.name || '').toLowerCase();
-    return !unsupportedExtensions.some(ext => urlLower.endsWith(ext) || nameLower.endsWith(ext));
-  }
 
-  /**
-   * @description preview browser-supported video file in modal with html5 video player
-   */
-  async previewVideoFile(file: { url: string; name: string }): Promise<void> {
-    this.attentionFilePreviewCount += 1;
-    const modal = await this.modalController.create({
-      component: FilePopupComponent,
-      componentProps: {
-        file: {
-          url: file.url,
-          name: file.name,
-          type: this._getVideoMimeType(file),
-        },
-      },
-    });
-    return await modal.present();
-  }
-
-  /**
-   * @description returns action button icons for file attachment based on preview support.
-   * preview icon shown for:
-   * - browser-supported video files: mp4, webm, ogg (shown in html5 video modal)
-   * - document types supported by the in-app preview modal
-   */
-  getFileActionIcons(file: { url: string; name: string; mimetype?: string }): string[] {
-    const canPreview = this._isVideoFile(file) || this._isDocumentPreviewSupported(file);
-    return canPreview ? ['download', 'search'] : ['download'];
+    // Keep the existing download-only action for media formats the viewer cannot play.
+    const mime = (file.mimetype || file.type || '').toLowerCase();
+    const path = file.url?.split(/[?#]/, 1)[0] || '';
+    const downloadOnlyMedia = mime.startsWith('audio/') || mime.startsWith('video/') ||
+      DOWNLOAD_ONLY_MEDIA_EXTENSION.test(file.name || '') || DOWNLOAD_ONLY_MEDIA_EXTENSION.test(path);
+    return downloadOnlyMedia ? ['download'] : ['download', 'search'];
   }
 
   async actionBarContinue(topic): Promise<void> {

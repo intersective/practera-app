@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA, provideZonelessChangeDetection } from '@angular/core';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed, fakeAsync, tick, flushMicrotasks } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { TopicComponent } from './topic.component';
 import { TopicService } from '@v3/services/topic.service';
@@ -15,7 +15,6 @@ import { UtilsService } from '@v3/services/utils.service';
 import { TestUtils } from '@testingv3/utils';
 import { ActivityService } from '@v3/services/activity.service';
 import { EmbedVideoService } from '@v3/services/ngx-embed-video.service';
-import { ModalController } from '@ionic/angular/lazy';
 
 describe('TopicComponent', () => {
   let component: TopicComponent;
@@ -57,7 +56,6 @@ describe('TopicComponent', () => {
         { provide: UtilsService, useClass: TestUtils },
         { provide: ActivityService, useValue: activitySpy },
         { provide: ActivatedRouteStub, useValue: new ActivatedRouteStub({ activityId: 1, id: 2 }) },
-        { provide: ModalController, useValue: jasmine.createSpyObj('ModalController', ['create', 'dismiss']) },
       ]
     }).compileComponents();
 
@@ -360,90 +358,74 @@ describe('TopicComponent', () => {
   });
 
   describe('previewFile', () => {
-    it('should load file successfully', fakeAsync(() => {
-      const SAMPLE_RESULT = 'SAMPLE';
-      let result: any;
-      filePreviewSpy.preview.and.returnValue(Promise.resolve(SAMPLE_RESULT));
-      component.isLoadingPreview = false;
+    const file = { url: 'https://example.com/file.pdf', name: 'file.pdf' };
 
-      component.previewFile('').then(res => result = res);
+    it('should load file successfully', async () => {
+      filePreviewSpy.preview.and.resolveTo();
+      const result = component.previewFile(file);
       expect(component.isLoadingPreview).toBe(true);
 
-      flushMicrotasks();
-      expect(result).toBe(SAMPLE_RESULT);
+      await result;
       expect(component.isLoadingPreview).toBe(false);
-    }));
+    });
 
-    it('should handle preview file failure', fakeAsync(() => {
-      const SAMPLE_RESULT = 'FAILED_SAMPLE';
-      let result: any;
-      notificationSpy.alert.and.returnValue(Promise.resolve(SAMPLE_RESULT as any));
+    it('reports a preview failure and allows the learner to retry', async () => {
       filePreviewSpy.preview.and.rejectWith(new Error('File preview test error'));
-      component.isLoadingPreview = false;
 
-      component.previewFile('').then(res => result = res);
-      flushMicrotasks();
-
-      expect(result).toBe(SAMPLE_RESULT);
+      await component.previewFile(file);
       expect(notificationSpy.alert).toHaveBeenCalledWith({ header: 'Error Previewing file', message: '{}' });
-    }));
+      expect(component.isLoadingPreview).toBe(false);
+
+      filePreviewSpy.preview.and.resolveTo();
+      await component.previewFile(file);
+      expect(filePreviewSpy.preview).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('actionBtnClick', () => {
-    it('should call downloadFile when index 0', () => {
-      component.actionBtnClick({ url: 'https://example.com/file.pdf' } as any, 0);
-      expect(utilsSpy.downloadFile).toHaveBeenCalled();
+    it('exposes audio preview and routes it through the shared viewer', async () => {
+      const file = { name: 'recording.WAV', url: 'https://files.example.test/opaque' };
+      const openTab = spyOn(window, 'open');
+
+      expect(component.getFileActionIcons(file)).toEqual(['download', 'search']);
+      await component.actionBtnClick(file, 1);
+
+      expect(filePreviewSpy.preview).toHaveBeenCalledOnceWith(file);
+      expect(openTab).not.toHaveBeenCalled();
     });
 
-    it('should call previewFile when index 1 and document type is preview-supported', () => {
-      spyOn(component, 'previewFile');
+    it('routes playable topic videos through the shared viewer', async () => {
+      const file = { name: 'recording.webm', url: 'https://files.example.test/opaque' };
+
+      expect(component.getFileActionIcons(file)).toEqual(['download', 'search']);
+      await component.actionBtnClick(file, 1);
+
+      expect(filePreviewSpy.preview).toHaveBeenCalledOnceWith(file);
+    });
+
+    it('keeps the preview action for archives so the viewer can offer a download', async () => {
+      const file = { name: 'archive.zip', url: 'https://files.example.test/opaque' };
+      const openTab = spyOn(window, 'open');
+
+      expect(component.getFileActionIcons(file)).toEqual(['download', 'search']);
+      await component.actionBtnClick(file, 1);
+
+      expect(filePreviewSpy.preview).toHaveBeenCalledOnceWith(file);
+      expect(openTab).not.toHaveBeenCalled();
+    });
+
+    it('keeps the direct download action for topic attachments', () => {
+      const file = { url: 'https://example.com/file.pdf', name: 'file.pdf' };
+      component.actionBtnClick(file, 0);
+
+      expect(utilsSpy.downloadFile).toHaveBeenCalledOnceWith(file.url);
+      expect(filePreviewSpy.preview).not.toHaveBeenCalled();
+    });
+
+    it('routes PDF attachments to the shared viewer even with extensionless URLs', async () => {
       const file = { url: 'https://files.example.test/abc123', name: 'doc.pdf' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewFile).toHaveBeenCalledWith(file);
-    });
-
-    it('should open video modal when index 1 and file is mp4 video', () => {
-      spyOn(component, 'previewVideoFile');
-      const file = { url: 'https://files.example.test/abc123.mp4', name: 'video.mp4' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewVideoFile).toHaveBeenCalledWith(file);
-    });
-
-    it('should open video modal when index 1 and file is webm video', () => {
-      spyOn(component, 'previewVideoFile');
-      const file = { url: 'https://files.example.test/abc123.webm', name: 'video.webm' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewVideoFile).toHaveBeenCalledWith(file);
-    });
-
-    it('should open video modal when index 1 and file is ogg video', () => {
-      spyOn(component, 'previewVideoFile');
-      const file = { url: 'https://files.example.test/abc123.ogg', name: 'video.ogg' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewVideoFile).toHaveBeenCalledWith(file);
-    });
-
-    it('should open new tab when index 1 and file is audio', () => {
-      spyOn(window, 'open');
-      spyOn(component, 'previewFile');
-      const file = { url: 'https://files.example.test/abc123', name: 'recording.mp3' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewFile).not.toHaveBeenCalled();
-      expect(window.open).toHaveBeenCalledWith(file.url, '_blank');
-    });
-
-    it('should call previewFile when index 1 and document has supported type', () => {
-      spyOn(component, 'previewFile');
-      const file = { url: 'https://example.com/document.pdf', name: 'document.pdf' };
-      component.actionBtnClick(file, 1);
-      expect(component.previewFile).toHaveBeenCalledWith(file);
-    });
-
-    it('should open new tab for url without preview-supported extension', () => {
-      spyOn(window, 'open');
-      const file = { url: 'https://storage.example.com/files/12345', name: 'report' };
-      component.actionBtnClick(file, 1);
-      expect(window.open).toHaveBeenCalledWith(file.url, '_blank');
+      await component.actionBtnClick(file, 1);
+      expect(filePreviewSpy.preview).toHaveBeenCalledOnceWith(file);
     });
   });
 
@@ -464,12 +446,6 @@ describe('TopicComponent', () => {
       const file = { url: 'https://example.com/video.mp4', name: 'video.mp4' };
       const icons = component.getFileActionIcons(file);
       expect(icons).toEqual(['download', 'search']);
-    });
-
-    it('should return only download icon for audio', () => {
-      const file = { url: 'https://files.example.test/abc123', name: 'audio.mp3' };
-      const icons = component.getFileActionIcons(file);
-      expect(icons).toEqual(['download']);
     });
 
     it('should return both download and search icons for preview-supported document on any host', () => {
@@ -494,75 +470,13 @@ describe('TopicComponent', () => {
       const formats = [
         { url: 'https://example.com/video.mov', name: 'video.mov' },
         { url: 'https://files.example.test/abc123', name: 'file_example_AVI_640_800kB.avi' },
-        { url: 'https://files.example.test/abc123.wmv', name: 'video.wmv' },
+        { url: 'https://files.example.test/abc123.wmv?signature=example', name: 'Video' },
         { url: 'https://example.com/video.mkv', name: 'video.mkv' },
       ];
       for (const file of formats) {
         const icons = component.getFileActionIcons(file);
         expect(icons).withContext(file.name).toEqual(['download']);
       }
-    });
-  });
-
-  describe('previewVideoFile', () => {
-    it('should open video modal with mp4 mime type', async () => {
-      const modalSpy = jasmine.createSpyObj('Modal', ['present']);
-      (component['modalController'].create as jasmine.Spy).and.returnValue(Promise.resolve(modalSpy));
-
-      const file = { url: 'https://example.com/video.mp4', name: 'test.mp4' };
-      await component.previewVideoFile(file);
-
-      expect(component['modalController'].create).toHaveBeenCalledWith({
-        component: jasmine.anything(),
-        componentProps: {
-          file: {
-            url: file.url,
-            name: file.name,
-            type: 'video/mp4',
-          },
-        },
-      });
-      expect(modalSpy.present).toHaveBeenCalled();
-    });
-
-    it('should open video modal with webm mime type', async () => {
-      const modalSpy = jasmine.createSpyObj('Modal', ['present']);
-      (component['modalController'].create as jasmine.Spy).and.returnValue(Promise.resolve(modalSpy));
-
-      const file = { url: 'https://example.com/video.webm', name: 'test.webm' };
-      await component.previewVideoFile(file);
-
-      expect(component['modalController'].create).toHaveBeenCalledWith({
-        component: jasmine.anything(),
-        componentProps: {
-          file: {
-            url: file.url,
-            name: file.name,
-            type: 'video/webm',
-          },
-        },
-      });
-      expect(modalSpy.present).toHaveBeenCalled();
-    });
-
-    it('should open video modal with ogg mime type', async () => {
-      const modalSpy = jasmine.createSpyObj('Modal', ['present']);
-      (component['modalController'].create as jasmine.Spy).and.returnValue(Promise.resolve(modalSpy));
-
-      const file = { url: 'https://example.com/video.ogg', name: 'test.ogg' };
-      await component.previewVideoFile(file);
-
-      expect(component['modalController'].create).toHaveBeenCalledWith({
-        component: jasmine.anything(),
-        componentProps: {
-          file: {
-            url: file.url,
-            name: file.name,
-            type: 'video/ogg',
-          },
-        },
-      });
-      expect(modalSpy.present).toHaveBeenCalled();
     });
   });
 });

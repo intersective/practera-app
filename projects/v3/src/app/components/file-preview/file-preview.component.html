@@ -1,6 +1,6 @@
 <ion-header mode="ios" aria-label="file preview">
   <ion-toolbar>
-    @if (canDownload) {
+    @if (canDownload && !showDownloadFallback) {
       <ion-icon
         name="download-outline"
         (click)="download()"
@@ -74,7 +74,10 @@
   } @else {
     <div class="preview-fill fallback">
       <ion-icon name="document-outline" aria-hidden="true"></ion-icon>
-      <p i18n="file preview unavailable">This file can't be previewed here. Use the download button to open it.</p>
+      <p i18n="file preview unavailable">This file can't be previewed here.</p>
+      @if (canDownload) {
+        <a [href]="downloadUrl" [attr.download]="fileName" target="_blank" rel="noopener" i18n>Download</a>
+      }
     </div>
   }
 </ion-content>

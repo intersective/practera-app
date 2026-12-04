@@ -20,6 +20,11 @@ describe('resolvePreviewKind', () => {
     )).toBe('image');
   });
 
+  it('uses the stored extension when both the file name and URL are opaque', () => {
+    const file = { name: 'Project brief', extension: 'PDF', mimetype: 'application/octet-stream' };
+    expect(resolvePreviewKind(file, 'https://files.example.test/abc123')).toBe('pdf');
+  });
+
   it('prefers a mime type over a mismatched extension', () => {
     expect(resolvePreviewKind(
       { name: 'file.bin', mimetype: 'image/jpeg' },
@@ -31,6 +36,7 @@ describe('resolvePreviewKind', () => {
     expect(resolvePreviewKind({ name: 'clip.mp4' }, 'https://files.example.test/noext')).toBe('video');
     expect(resolvePreviewKind({ name: 'talk.mp3' }, 'https://files.example.test/noext')).toBe('audio');
     expect(resolvePreviewKind({ name: 'clip.webm', type: 'video/webm' }, 'https://files.example.test/noext')).toBe('video');
+    expect(resolvePreviewKind({ type: 'video/x-m4v' }, 'https://files.example.test/noext')).toBe('video');
   });
 
   it('keeps formats the browser cannot play out of the video element', () => {
@@ -117,6 +123,23 @@ describe('FilePreviewComponent', () => {
   });
 
   describe('prepare()', () => {
+    it('offers an explicit download link for an unsupported file', () => {
+      const fetchSpy = spyOn(window, 'fetch').and.callThrough();
+      const openSpy = spyOn(window, 'open');
+      component.file = {
+        name: 'archive.zip',
+        url: 'https://files.example.test/archive.zip',
+      };
+
+      fixture.detectChanges();
+
+      const downloadLink = fixture.nativeElement.querySelector('.fallback a') as HTMLAnchorElement | null;
+      expect(downloadLink?.href).toBe(component.file.url);
+      expect(downloadLink?.download).toBe('archive.zip');
+      expect(fetchSpy.calls.allArgs().map(([source]) => source)).not.toContain(component.file.url);
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+
     it('renders an image without fetching the file', async () => {
       const fetchSpy = spyOn(window, 'fetch');
       component.url = 'https://files.example.test/abc123';
@@ -194,6 +217,17 @@ describe('FilePreviewComponent', () => {
       );
     });
 
+    it('offers a download without embedding a private Office document', () => {
+      const source = 'https://files.example.test/slides.pptx?signature=example';
+      const file = { name: 'slides.pptx', url: source, allowOfficeViewer: false };
+      component.file = file;
+
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.fallback a')?.href).toBe(source);
+    });
+
     it('shows fetched text content', async () => {
       spyOn(window, 'fetch').and.resolveTo(new Response('hello preview'));
       component.url = 'https://files.example.test/notes.txt';
@@ -207,18 +241,19 @@ describe('FilePreviewComponent', () => {
     });
 
     it('replaces the spinner when the file body resolves outside Angular', async () => {
-      let resolveFetch: (value: Response) => void = () => undefined;
-      spyOn(window, 'fetch').and.callFake(() => new Promise((resolve) => {
-        resolveFetch = resolve;
-      }));
+      let resolveBody: (value: string) => void;
+      const body = new Promise<string>(resolve => { resolveBody = resolve; });
+      const response = new Response();
+      spyOn(response, 'text').and.returnValue(body);
+      spyOn(window, 'fetch').and.resolveTo(response);
       component.url = 'https://files.example.test/notes.txt';
       component.file = { name: 'notes.txt', url: component.url };
       fixture.autoDetectChanges(true);
       expect(fixture.nativeElement.querySelector('ion-spinner')).not.toBeNull();
 
-      TestBed.inject(NgZone).runOutsideAngular(() => {
-        resolveFetch(new Response('hello preview'));
-      });
+      await fixture.whenStable();
+      TestBed.inject(NgZone).runOutsideAngular(() => resolveBody('hello preview'));
+      await body;
       await fixture.whenStable();
 
       expect(fixture.nativeElement.querySelector('ion-spinner')).toBeNull();

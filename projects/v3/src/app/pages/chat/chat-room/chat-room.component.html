@@ -47,6 +47,8 @@
 
   <ion-list lines="none" color="light" class="chat-list" [ngClass]="{'desktop-view': !isMobile}">
     @for (message of messageList; track message) {
+      @let file = message.file;
+      @let attachmentKind = sentAttachmentKind(file);
       <ion-item color="light">
         @if (isLastMessage(message)) {
           <ion-avatar [ngClass]="getAvatarClass(message)" slot="start">
@@ -60,7 +62,8 @@
             </div>
           }
           <div class="message-body"
-            [ngClass]="getClassForMessageBody(message.file)"
+            [class.video-attachment-container]="attachmentKind === 'video'"
+            [class.image]="attachmentKind === 'image'"
             aria-describedby="message-content">
             @if (!message.isSender) {
               <p class="seen-text subtitle-1 black">{{ message.senderName }}</p>
@@ -73,51 +76,36 @@
                 tabindex="0"
               ></quill-view-html>
             }
-            @if (message?.file?.type) {
-              @if (message?.file?.type?.includes('video')) {
-                @if (message?.file?.type === 'video/mp4') {
-                  <div [id]="'message-content-file-' + message.uuid" class="label"
-                    (click)="preview(message.file)"
-                    (keydown)="preview(message.file, $event)"
-                    tabindex="0"
-                    role="button">
-                    <p class="label" [innerHTML]="message.file.name"></p>
-                    <div [attr.id]="'inner-box-' + message.uuid">
-                      <p>
-                        <ion-icon name="play-circle" aria-hidden="true"></ion-icon>
-                      </p>
-                    </div>
+            @if (file?.url) {
+              @let fileName = sentAttachmentName(file);
+              @if (attachmentKind === 'video') {
+                <div [id]="'message-content-file-' + message.uuid" class="label"
+                  (click)="previewSentAttachment(file)"
+                  (keydown)="previewSentAttachment(file, $event)"
+                  tabindex="0"
+                  role="button">
+                  <p class="label">{{ fileName }}</p>
+                  <div [attr.id]="'inner-box-' + message.uuid">
+                    <p>
+                      <ion-icon name="play-circle" aria-hidden="true"></ion-icon>
+                    </p>
                   </div>
-                } @else {
-                  <app-video-conversion [video]="message" (preview)="preview($event)"></app-video-conversion>
-                }
-              }
-              @if (message?.file?.type?.includes('image')) {
-                <div [innerHTML]="message.preview"
-                  (click)="preview(message.file)"
-                  (keydown)="preview(message.file, $event)"
+                </div>
+              } @else if (attachmentKind === 'image') {
+                <div (click)="previewSentAttachment(file)"
+                  (keydown)="previewSentAttachment(file, $event)"
                   tabindex="0"
                   role="button"
-                  [attr.aria-label]="'Preview image: ' + (message.file?.name || 'image')"
-                ></div>
-              }
-              @if ((message.file && !message.file.type) || (message.file && (
-                !message.file.type.includes('image') && !message.file.type.includes('video')))) {
-                <ion-item class="general-attachment"
-                  (click)="download(message.file)">
-                  <ng-container>
-                    <ion-ripple-effect></ion-ripple-effect>
-                    <ion-icon name="document-outline"
-                    slot="start"></ion-icon>
-                    <ion-label>
-                      {{ message.file.name }}
-                    </ion-label>
-                    @if (getTypeByMime(message.file.type)) {
-                      <ion-note>
-                        {{ getTypeByMime(message.file.type) }}
-                      </ion-note>
-                    }
-                  </ng-container>
+                  [attr.aria-label]="'Preview image: ' + fileName">
+                  <img [src]="file.url" [alt]="fileName">
+                </div>
+              } @else {
+                <ion-item class="general-attachment" [button]="true" (click)="previewSentAttachment(file)">
+                  <ion-icon name="document-outline" slot="start" aria-hidden="true"></ion-icon>
+                  <ion-label>{{ fileName }}</ion-label>
+                  @if (getTypeByMime(file.type); as fileType) {
+                    <ion-note>{{ fileType }}</ion-note>
+                  }
                 </ion-item>
               }
             }

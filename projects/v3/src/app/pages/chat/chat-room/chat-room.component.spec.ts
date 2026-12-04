@@ -349,7 +349,6 @@ describe('ChatRoomComponent', () => {
         senderRole: saveMessageRes.senderRole,
         senderAvatar: saveMessageRes.senderAvatar,
         sentAt: undefined,
-        preview: undefined
       });
     });
 
@@ -536,6 +535,35 @@ describe('ChatRoomComponent', () => {
   describe('when testing preview()', () => {
     beforeEach(() => {
       modalCtrlSpy.create.calls.reset();
+    });
+
+    const sentAttachments = [
+      { name: 'Project brief.pdf', type: 'application/pdf', selector: '.general-attachment' },
+      { name: 'Legacy brief.pdf', type: '', selector: '.general-attachment' },
+      { name: 'Demo.webm', type: 'video/webm', selector: '[id^="message-content-file-"]' },
+      { name: 'Project brief.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', selector: '.general-attachment' },
+      { name: 'Source files.zip', type: 'application/zip', selector: '.general-attachment' },
+    ];
+
+    sentAttachments.forEach(({ name, type, selector }) => {
+      it(`opens the shared modal when the learner selects the sent attachment ${name}`, () => {
+        const file = { name, type, url: 'https://files.example.test/signed-object' };
+        component.messageList = [{ ...mockChatMessages.messages[0], isSender: true, message: '', file } as Message];
+        fixture.changeDetectorRef.markForCheck();
+        fixture.detectChanges(false);
+
+        const card = fixture.nativeElement.querySelector(selector) as HTMLElement | null;
+        expect(card).withContext('the sent attachment has a preview action').not.toBeNull();
+        card?.click();
+
+        expect(modalCtrlSpy.create).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+          component: FilePreviewComponent,
+          componentProps: jasmine.objectContaining({
+            url: file.url,
+            file: jasmine.objectContaining({ name, mimetype: type, allowOfficeViewer: false }),
+          }),
+        }));
+      });
     });
 
     it('opens the PDF viewer with the file selected for the draft message', async () => {
