@@ -7,7 +7,7 @@
       </ion-text>
     }
     @default {
-      <div class="action-container">
+      <div class="action-container" [class.stacked]="hasCustomContent">
         @if (hasCustomContent) {
           <ng-content></ng-content>
         }

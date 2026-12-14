@@ -51,6 +51,16 @@ describe('BottomActionBarComponent', () => {
     expect(component.buttonType).toEqual('submit');
   });
 
+  it('should stack the footer when it has custom content', () => {
+    const actionContainer = fixture.debugElement.query(By.css('.action-container'));
+    expect(actionContainer.classes['stacked']).toBeFalsy();
+
+    fixture.componentRef.setInput('hasCustomContent', true);
+    fixture.detectChanges();
+
+    expect(actionContainer.classes['stacked']).toBeTrue();
+  });
+
   describe('onClick()', () => {
     it('should emit handleClick for a click event when not disabled', () => {
       component.disabled$ = new BehaviorSubject<boolean>(false);
