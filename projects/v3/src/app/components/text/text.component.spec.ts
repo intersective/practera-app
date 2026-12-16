@@ -1,7 +1,7 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync, fakeAsync, tick } from '@angular/core/testing';
 import { TextComponent } from './text.component';
-import { FormControl, FormsModule } from '@angular/forms';
+import { FormControl, FormsModule, Validators } from '@angular/forms';
 import { IonicModule, IonTextarea } from '@ionic/angular';
 import { Subject, of } from 'rxjs';
 import { DebugElement } from '@angular/core';
@@ -101,6 +101,64 @@ describe('TextComponent', () => {
       expect(component.comment).toEqual(component.review.comment);
       expect(component.control.value).toEqual(component.review);
     });
+  });
+
+  describe('text input without a keyup event', () => {
+    beforeEach(() => {
+      component.question = {
+        id: 1, name: 'Response', type: 'text', description: '',
+        isRequired: true, canAnswer: true, canComment: false, audience: ['submitter']
+      };
+      component.registerOnChange(value => component.control.setValue(value));
+    });
+
+    function enterText(textarea: HTMLIonTextareaElement, value: string) {
+      textarea.value = value;
+      textarea.dispatchEvent(new CustomEvent('ionInput', { detail: { value } }));
+    }
+
+    it('validates a required answer immediately when pasted or cleared', fakeAsync(() => {
+      component.doAssessment = true;
+      component.submissionStatus = 'in progress';
+      component.submission = { answer: '' };
+      component.control = new FormControl('', Validators.required);
+      fixture.detectChanges();
+      tick();
+
+      const textarea = fixture.nativeElement.querySelector('ion-textarea');
+      expect(component.control.invalid).toBeTrue();
+
+      enterText(textarea, 'Pasted answer');
+      expect(component.control.value).toBe('Pasted answer');
+      expect(component.control.valid).toBeTrue();
+
+      enterText(textarea, '');
+      expect(component.control.invalid).toBeTrue();
+      tick(800);
+    }));
+
+    it('includes a pasted optional reviewer answer and feedback in the form and autosave', fakeAsync(() => {
+      component.question = { ...component.question, audience: ['reviewer'], isRequired: false, canComment: true };
+      component.doReview = true;
+      component.reviewStatus = 'in progress';
+      component.review = { answer: '', comment: 'Existing feedback' };
+      component.submission = { answer: 'Learner answer' };
+      const save = spyOn(component.submitActions$, 'next');
+      fixture.detectChanges();
+      tick();
+
+      const [answer, feedback] = fixture.nativeElement.querySelectorAll('ion-textarea');
+      enterText(answer, 'Pasted review');
+      expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Existing feedback' });
+
+      enterText(feedback, 'Pasted feedback');
+      expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Pasted feedback' });
+
+      tick(800);
+      expect(save).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+        reviewSave: jasmine.objectContaining({ answer: 'Pasted review', comment: 'Pasted feedback' })
+      }));
+    }));
   });
 
   describe('when testing onChange()', () => {
