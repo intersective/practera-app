@@ -41,7 +41,7 @@
       rows="4"
       class="textarea"
       (ionFocus)="onFocus($event)"
-      (keyup)="onChange()"
+      (ngModelChange)="onChange()"
       [disabled]="control?.disabled"
       [attr.aria-required]="question.isRequired"
       [attr.aria-invalid]="control?.invalid && control?.touched"
@@ -85,7 +85,7 @@
           [(ngModel)]="answer"
           #answerEle
           (ionFocus)="onFocus($event)"
-          (keyup)="onChange('answer')"
+          (ngModelChange)="onChange('answer')"
           placeholder="Please put your answer here"
           i18n-placeholder
           [disabled]="control.disabled"
@@ -109,7 +109,7 @@
         #commentEle
         rows="4"
         (ionFocus)="onFocus($event)"
-        (keyup)="onChange('comment')"
+        (ngModelChange)="onChange('comment')"
         placeholder="Please put your feedback here"
         i18n-placeholder
         [disabled]="control.disabled"
