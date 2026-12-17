@@ -337,23 +337,72 @@ describe('TextComponent', () => {
       expect(component.control.invalid).toBeTrue();
     });
 
-    it('includes pasted reviewer answers and feedback in the form and autosave without keyup', async () => {
-      component.question = { ...component.question, audience: ['reviewer'], canComment: true };
+    async function showReviewTextareas(canAnswer: boolean): Promise<HTMLIonTextareaElement[]> {
+      component.question = {
+        ...component.question,
+        audience: canAnswer ? ['submitter', 'reviewer'] : ['submitter'],
+        canAnswer,
+        canComment: true,
+      };
       component.doReview = true;
+      component.reviewId = 4;
       component.reviewStatus = 'in progress';
-      component.review = { answer: '', comment: 'Existing feedback' };
+      component.review = { answer: canAnswer ? '' : null, comment: 'Existing feedback' };
       component.submission = { answer: 'Learner answer' };
       component.registerOnChange(value => component.control.setValue(value));
       fixture.detectChanges();
       await fixture.whenStable();
+      return Array.from(fixture.nativeElement.querySelectorAll('ion-textarea'));
+    }
 
-      const [answer, feedback] = fixture.nativeElement.querySelectorAll('ion-textarea');
+    it('autosaves feedback and its removal when the reviewer cannot answer', async () => {
+      const [feedback] = await showReviewTextareas(false);
+      scheduler.run(() => {
+        enterText(feedback, 'Pasted feedback');
+        scheduler.schedule(() => expect(save).not.toHaveBeenCalled(), 799);
+        scheduler.schedule(() => enterText(feedback, ''), 900);
+      });
+
+      expect(save.calls.allArgs().map(([action]) => action.reviewSave)).toEqual([
+        { reviewId: 4, submissionId: 2, questionId: 3, answer: null, comment: 'Pasted feedback' },
+        { reviewId: 4, submissionId: 2, questionId: 3, answer: null, comment: '' },
+      ]);
+    });
+
+    it('autosaves a later feedback edit even when its text matches the saved answer', async () => {
+      const [answer, feedback] = await showReviewTextareas(true);
+      scheduler.run(() => {
+        enterText(answer, 'Looks good');
+        scheduler.schedule(() => enterText(feedback, 'Looks good'), 900);
+      });
+
+      expect(save.calls.allArgs().map(([action]) => action.reviewSave)).toEqual([
+        jasmine.objectContaining({ answer: 'Looks good', comment: 'Existing feedback' }),
+        jasmine.objectContaining({ answer: 'Looks good', comment: 'Looks good' }),
+      ]);
+    });
+
+    it('skips duplicate feedback events after the draft has been saved', async () => {
+      const [feedback] = await showReviewTextareas(false);
+      scheduler.run(() => {
+        enterText(feedback, 'Same feedback');
+        scheduler.schedule(() => enterText(feedback, 'Same feedback'), 900);
+      });
+
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates the form without keyup and debounces answer and feedback edits together', async () => {
+      const [answer, feedback] = await showReviewTextareas(true);
       scheduler.run(() => {
         enterText(answer, 'Pasted review');
         expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Existing feedback' });
 
-        enterText(feedback, 'Pasted feedback');
-        expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Pasted feedback' });
+        scheduler.schedule(() => {
+          enterText(feedback, 'Pasted feedback');
+          expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Pasted feedback' });
+        }, 200);
+        scheduler.schedule(() => expect(save).not.toHaveBeenCalled(), 999);
       });
 
       expect(save).toHaveBeenCalledOnceWith(jasmine.objectContaining({
