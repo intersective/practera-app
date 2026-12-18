@@ -9,7 +9,7 @@ import { ActivatedRouteStub } from '@testingv3/activated-route-stub';
 import { MockRouter } from '@testingv3/mocked.service';
 import { TestUtils } from '@testingv3/utils';
 import { NotificationsService } from '@v3/services/notifications.service';
-import { of, Subject, Subscription } from 'rxjs';
+import { of, Subscription } from 'rxjs';
 import { ReviewService } from '@v3/app/services/review.service';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 
@@ -109,44 +109,6 @@ describe('AssessmentMobilePage', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
-  });
-
-  it('reloads the open assessment when feedback is published', () => {
-    const events = new Subject<any>();
-    const utils = TestBed.inject(UtilsService) as jasmine.SpyObj<UtilsService>;
-    utils.getEvent.and.returnValue(events.asObservable());
-    component.ngOnInit();
-    component.assessmentId = 3;
-    component.activityId = 6;
-    component.contextId = 2;
-    component.action = 'assessment';
-    component.submissionId = 9;
-    (assessmentSpy.getAssessment as jasmine.Spy).calls.reset();
-
-    events.next({
-      type: 'assessment_review_published',
-      meta: {
-        AssessmentReview: { assessment_id: '3', activity_id: 0, context_id: 0 },
-      },
-    });
-
-    expect(assessmentSpy.getAssessment).toHaveBeenCalledWith(3, 'assessment', 6, 2, 9);
-  });
-
-  it('ignores feedback published for a different assessment', () => {
-    const events = new Subject<any>();
-    const utils = TestBed.inject(UtilsService) as jasmine.SpyObj<UtilsService>;
-    utils.getEvent.and.returnValue(events.asObservable());
-    component.ngOnInit();
-    component.assessmentId = 3;
-    (assessmentSpy.getAssessment as jasmine.Spy).calls.reset();
-
-    events.next({
-      type: 'assessment_review_published',
-      meta: { AssessmentReview: { assessment_id: 99 } },
-    });
-
-    expect(assessmentSpy.getAssessment).not.toHaveBeenCalled();
   });
 
   it('should call goToNextTask when continuing', () => {

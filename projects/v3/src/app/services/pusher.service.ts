@@ -567,7 +567,13 @@ export class PusherService {
       this.channels.notification = channel;
       channel.subscription
         .bind('notification', data => {
-          if (this.isCurrentScope(scope)) {
+          const inScope = this.isCurrentScope(scope);
+          console.log('[pusher] notification received', {
+            channel: channelName,
+            inScope,
+            data,
+          });
+          if (inScope) {
             this.utils.broadcastEvent('notification', data);
           }
         })

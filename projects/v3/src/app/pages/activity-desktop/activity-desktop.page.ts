@@ -235,7 +235,20 @@ export class ActivityDesktopPage {
         takeUntil(this.componentCleanupService.cleanup$)
       )
       .subscribe((event) => {
-        this.reloadPublishedAssessment(event);
+        const review = event?.meta?.AssessmentReview;
+        if (
+          event.type === 'assessment_review_published' &&
+          review?.assessment_id
+        ) {
+          if (this.currentTask.id === review.assessment_id) {
+            this.assessmentService.getAssessment(
+              review.assessment_id,
+              'assessment',
+              review.activity_id,
+              review.context_id
+            );
+          }
+        }
       });
 
     // check new unlock indicator to refresh
@@ -250,42 +263,6 @@ export class ActivityDesktopPage {
           }
         }
       });
-  }
-
-  /**
-   * Reload the assessment that is on screen when feedback is published.
-   * Match ids numerically, and reuse this page's activity and context so a
-   * missing id on the event cannot leave the open submission stale.
-   */
-  private reloadPublishedAssessment(event: any): void {
-    const review = event?.meta?.AssessmentReview;
-    const assessmentId = Number(review?.assessment_id);
-    if (event?.type !== 'assessment_review_published' || !assessmentId) {
-      return;
-    }
-    if (!this.publishedAssessmentIsOpen(assessmentId)) {
-      return;
-    }
-
-    const activityId = this.activity?.id
-      || Number(this.route.snapshot.paramMap.get('id'))
-      || Number(review.activity_id);
-    const contextId = this.currentTask?.contextId
-      || Number(this.route.snapshot.paramMap.get('contextId'))
-      || Number(review.context_id);
-    this.ngZone.run(() => {
-      this.assessmentService.getAssessment(assessmentId, 'assessment', activityId, contextId);
-    });
-  }
-
-  private publishedAssessmentIsOpen(assessmentId: number): boolean {
-    if (this.currentTask?.type === 'Assessment') {
-      return Number(this.currentTask.id) === assessmentId;
-    }
-    if (this.currentTask) {
-      return false;
-    }
-    return Number(this.route.snapshot.paramMap.get('assessmentId')) === assessmentId;
   }
 
   ionViewWillLeave() {
