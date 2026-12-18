@@ -22,6 +22,7 @@ export class AssessmentMobilePage implements OnInit, OnDestroy {
   assessment: Assessment;
   submission: Submission;
   review: AssessmentReview;
+  assessmentId: number;
   activityId: number;
   contextId: number;
   submissionId: number;
@@ -76,6 +77,7 @@ export class AssessmentMobilePage implements OnInit, OnDestroy {
   ngOnInit() {
     const paramsSub = this.route.params.subscribe(params => {
       const assessmentId = +params.id;
+      this.assessmentId = assessmentId;
       this.action = this.route.snapshot.data.action;
       this.fromPage = this.route.snapshot.data.from;
       if (!this.fromPage) {
@@ -122,6 +124,35 @@ export class AssessmentMobilePage implements OnInit, OnDestroy {
       this.ngZone.run(() => { this.review = res; this.cdr.markForCheck(); });
     });
     this.subscriptions.add(reviewSub);
+
+    const notificationSub = this.utils.getEvent('notification').subscribe(event => {
+      this.reloadPublishedAssessment(event);
+    });
+    this.subscriptions.add(notificationSub);
+  }
+
+  /**
+   * The desktop activity page reloads itself on this event. This page is the
+   * assessment the learner is looking at on mobile, so reload it the same way.
+   */
+  private reloadPublishedAssessment(event: any): void {
+    const review = event?.meta?.AssessmentReview;
+    const publishedId = Number(review?.assessment_id);
+    if (event?.type !== 'assessment_review_published' || !publishedId) {
+      return;
+    }
+    if (publishedId !== Number(this.assessmentId)) {
+      return;
+    }
+    this.ngZone.run(() => {
+      this.assessmentService.getAssessment(
+        this.assessmentId,
+        this.action,
+        this.activityId,
+        this.contextId,
+        this.submissionId,
+      );
+    });
   }
 
   get restrictedAccess() {

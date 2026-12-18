@@ -11,7 +11,7 @@ import { ActivatedRouteStub } from '@testingv3/activated-route-stub';
 import { MockRouter } from '@testingv3/mocked.service';
 import { TestUtils } from '@testingv3/utils';
 import { NotificationsService } from '@v3/services/notifications.service';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 
@@ -136,6 +136,45 @@ describe('ActivityDesktopPage', () => {
   it('should call getActivity with correct parameters', () => {
     component.ionViewDidEnter();
     expect(activitySpy.getActivity).toHaveBeenCalledWith(1, false, undefined, jasmine.any(Function));
+  });
+
+  it('reloads the open assessment when feedback is published', () => {
+    const events = new Subject<any>();
+    (utilsSpy.getEvent as jasmine.Spy).and.returnValue(events.asObservable());
+    component.ionViewDidEnter();
+    component.currentTask = {
+      id: 3,
+      type: 'Assessment',
+      name: 'Essay',
+      status: 'pending review',
+      contextId: 2,
+    };
+    component.activity = { id: 6 } as any;
+    (assessmentSpy.getAssessment as jasmine.Spy).calls.reset();
+
+    events.next({
+      type: 'assessment_review_published',
+      meta: {
+        AssessmentReview: { assessment_id: '3', activity_id: 0, context_id: 0 },
+      },
+    });
+
+    expect(assessmentSpy.getAssessment).toHaveBeenCalledWith(3, 'assessment', 6, 2);
+  });
+
+  it('does not reload a different open task when feedback is published', () => {
+    const events = new Subject<any>();
+    (utilsSpy.getEvent as jasmine.Spy).and.returnValue(events.asObservable());
+    component.ionViewDidEnter();
+    component.currentTask = null;
+    (assessmentSpy.getAssessment as jasmine.Spy).calls.reset();
+
+    events.next({
+      type: 'assessment_review_published',
+      meta: { AssessmentReview: { assessment_id: 99 } },
+    });
+
+    expect(assessmentSpy.getAssessment).not.toHaveBeenCalled();
   });
 
   describe('ngOnInit()', () => {
