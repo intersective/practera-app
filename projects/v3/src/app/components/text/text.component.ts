@@ -1,7 +1,10 @@
-import { Component, Input, forwardRef, ViewChild, ElementRef, OnInit, OnDestroy } from '@angular/core';
+import {
+  AfterViewInit, ChangeDetectorRef, Component, ElementRef, forwardRef, inject, Input,
+  NgZone, OnDestroy, OnInit, QueryList, ViewChildren,
+} from '@angular/core';
 import { NG_VALUE_ACCESSOR, FormControl, AbstractControl, ControlValueAccessor } from '@angular/forms';
-import { fromEvent, Subject, Subscription } from 'rxjs';
-import { debounceTime, distinctUntilChanged, map } from 'rxjs/operators';
+import { fromEvent, merge, Subject, Subscription } from 'rxjs';
+import { debounceTime, distinctUntilChanged, map, startWith, switchMap } from 'rxjs/operators';
 import { Question } from '../types/assessment';
 
 @Component({
@@ -17,9 +20,8 @@ import { Question } from '../types/assessment';
     }
   ]
 })
-export class TextComponent implements ControlValueAccessor, OnInit, OnDestroy {
+export class TextComponent implements ControlValueAccessor, OnInit, AfterViewInit, OnDestroy {
   @Input() submitActions$: Subject<any>;
-  private answerAutosave?: Subscription;
 
   @Input() question: Question;
   @Input() submission;
@@ -34,27 +36,12 @@ export class TextComponent implements ControlValueAccessor, OnInit, OnDestroy {
   @Input() isReviewerFeedbackContext = false;
   @Input() control: AbstractControl;
 
-  // Angular can replace the editable textarea while the question stays mounted.
-  @ViewChild('answerEle', { read: ElementRef })
-  private set answerRef(answer: ElementRef<HTMLElement> | undefined) {
-    this.answerAutosave?.unsubscribe();
-    this.answerAutosave = undefined;
+  @ViewChildren('answerEle, commentEle', { read: ElementRef })
+  private textareas: QueryList<ElementRef<HTMLElement>>;
 
-    const textarea = answer?.nativeElement;
-    if (!textarea) {
-      return;
-    }
-
-    // Ionic 9 publishes textarea input as a native DOM event.
-    this.answerAutosave = fromEvent<CustomEvent<{ value?: string | null }>>(textarea, 'ionInput').pipe(
-      map(event => event.detail.value ?? ''),
-      debounceTime(800),
-      distinctUntilChanged(),
-    ).subscribe(() => this.triggerSave());
-  }
-
-  // comment field for reviewer
-  @ViewChild('commentEle') commentRef: ElementRef;
+  private readonly zone = inject(NgZone);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private autosave?: Subscription;
 
   innerValue: any;
   answer: FormControl;
@@ -62,10 +49,33 @@ export class TextComponent implements ControlValueAccessor, OnInit, OnDestroy {
   // validation errors array
   errors: Array<any> = [];
 
-  constructor() {}
-
   ngOnInit() {
     this._showSavedAnswers();
+  }
+
+  ngAfterViewInit() {
+    // Rebind when Angular replaces the editable fields, cancelling any pending draft for the old view.
+    this.autosave = this.textareas.changes.pipe(
+      startWith(this.textareas),
+      switchMap(() => this.watchDraftEdits()),
+    ).subscribe(() => {
+      this.zone.run(() => {
+        this.triggerSave();
+        this.cdr.markForCheck();
+      });
+    });
+  }
+
+  private watchDraftEdits() {
+    // Ionic 9 emits native ionInput events. Both fields belong to one review draft.
+    const inputs = this.textareas.map(field => fromEvent(field.nativeElement, 'ionInput'));
+    return merge(...inputs).pipe(
+      debounceTime(800),
+      map(() => ({ answer: this.answer, comment: this.comment })),
+      distinctUntilChanged((previous, current) =>
+        previous.answer === current.answer && previous.comment === current.comment
+      ),
+    );
   }
 
   triggerSave(): void {
@@ -101,7 +111,7 @@ export class TextComponent implements ControlValueAccessor, OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    this.answerAutosave?.unsubscribe();
+    this.autosave?.unsubscribe();
   }
 
   // propagate changes into the form control

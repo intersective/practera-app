@@ -1,7 +1,7 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { TextComponent } from './text.component';
-import { FormControl, FormsModule } from '@angular/forms';
+import { FormControl, FormsModule, Validators } from '@angular/forms';
 import { IonicModule } from '@ionic/angular/lazy';
 import { Subject } from 'rxjs';
 import { TestScheduler } from 'rxjs/testing';
@@ -288,7 +288,7 @@ describe('TextComponent', () => {
     });
   });
 
-  describe('native textarea autosave', () => {
+  describe('native textarea input and autosave', () => {
     let save: jasmine.Spy;
     let scheduler: TestScheduler;
 
@@ -319,6 +319,95 @@ describe('TextComponent', () => {
       };
       save = spyOn(component.submitActions$, 'next');
       scheduler = new TestScheduler((actual, expected) => expect(actual).toEqual(expected));
+    });
+
+    it('validates a required learner answer when pasted or cleared without keyup', async () => {
+      component.question.isRequired = true;
+      component.submission = { answer: '' };
+      component.control = new FormControl('', Validators.required);
+      component.registerOnChange(value => component.control.setValue(value));
+      const textarea = await showAnswerTextarea();
+      expect(component.control.invalid).toBeTrue();
+
+      enterText(textarea, 'Pasted answer');
+      expect(component.control.value).toBe('Pasted answer');
+      expect(component.control.valid).toBeTrue();
+
+      enterText(textarea, '');
+      expect(component.control.invalid).toBeTrue();
+    });
+
+    async function showReviewTextareas(canAnswer: boolean): Promise<HTMLIonTextareaElement[]> {
+      component.question = {
+        ...component.question,
+        audience: canAnswer ? ['submitter', 'reviewer'] : ['submitter'],
+        canAnswer,
+        canComment: true,
+      };
+      component.doReview = true;
+      component.reviewId = 4;
+      component.reviewStatus = 'in progress';
+      component.review = { answer: canAnswer ? '' : null, comment: 'Existing feedback' };
+      component.submission = { answer: 'Learner answer' };
+      component.registerOnChange(value => component.control.setValue(value));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      return Array.from(fixture.nativeElement.querySelectorAll('ion-textarea'));
+    }
+
+    it('autosaves feedback and its removal when the reviewer cannot answer', async () => {
+      const [feedback] = await showReviewTextareas(false);
+      scheduler.run(() => {
+        enterText(feedback, 'Pasted feedback');
+        scheduler.schedule(() => expect(save).not.toHaveBeenCalled(), 799);
+        scheduler.schedule(() => enterText(feedback, ''), 900);
+      });
+
+      expect(save.calls.allArgs().map(([action]) => action.reviewSave)).toEqual([
+        { reviewId: 4, submissionId: 2, questionId: 3, answer: null, comment: 'Pasted feedback' },
+        { reviewId: 4, submissionId: 2, questionId: 3, answer: null, comment: '' },
+      ]);
+    });
+
+    it('autosaves a later feedback edit even when its text matches the saved answer', async () => {
+      const [answer, feedback] = await showReviewTextareas(true);
+      scheduler.run(() => {
+        enterText(answer, 'Looks good');
+        scheduler.schedule(() => enterText(feedback, 'Looks good'), 900);
+      });
+
+      expect(save.calls.allArgs().map(([action]) => action.reviewSave)).toEqual([
+        jasmine.objectContaining({ answer: 'Looks good', comment: 'Existing feedback' }),
+        jasmine.objectContaining({ answer: 'Looks good', comment: 'Looks good' }),
+      ]);
+    });
+
+    it('skips duplicate feedback events after the draft has been saved', async () => {
+      const [feedback] = await showReviewTextareas(false);
+      scheduler.run(() => {
+        enterText(feedback, 'Same feedback');
+        scheduler.schedule(() => enterText(feedback, 'Same feedback'), 900);
+      });
+
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates the form without keyup and debounces answer and feedback edits together', async () => {
+      const [answer, feedback] = await showReviewTextareas(true);
+      scheduler.run(() => {
+        enterText(answer, 'Pasted review');
+        expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Existing feedback' });
+
+        scheduler.schedule(() => {
+          enterText(feedback, 'Pasted feedback');
+          expect(component.control.value).toEqual({ answer: 'Pasted review', comment: 'Pasted feedback' });
+        }, 200);
+        scheduler.schedule(() => expect(save).not.toHaveBeenCalled(), 999);
+      });
+
+      expect(save).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+        reviewSave: jasmine.objectContaining({ answer: 'Pasted review', comment: 'Pasted feedback' }),
+      }));
     });
 
     it('autosaves when an initially hidden textarea becomes editable', async () => {
